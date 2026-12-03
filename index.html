@@ -463,7 +463,6 @@
   .shop-link.primary{background:linear-gradient(180deg,var(--gold-soft),var(--gold));color:#2A1E08;border-color:transparent;font-weight:600;}
   .shop-link.primary:hover{color:#2A1E08;}
   .shop-note{font-size:11px;color:var(--text-muted);margin-top:12px;line-height:1.55;}
-  .share-preview img{width:100%;height:auto;display:block;margin-top:12px;border-radius:10px;border:1px solid rgba(201,162,75,.5);-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto;}
   .final-sub{font-size:12px;color:var(--text-muted);margin:12px 0 6px;font-weight:600;letter-spacing:.02em;}
   .recap{display:grid;gap:6px;margin:0 0 12px;}
   .recap-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;
@@ -1378,36 +1377,54 @@ function shIsMobile(){
   return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
     (navigator.maxTouchPoints > 1 && /Mac/i.test(navigator.platform || ''));
 }
-// เบราว์เซอร์ในแอป (LINE, Facebook, Instagram ฯลฯ) มักสั่งดาวน์โหลดไฟล์ไม่ได้
-function shIsInApp(){
-  const ua = navigator.userAgent || '';
-  if(/Line\/|FBAN|FBAV|Instagram|MicroMessenger|TikTok|musical_ly/i.test(ua)) return true;
-  return /(iPhone|iPad|iPod)/i.test(ua) && /AppleWebKit/i.test(ua) && !/Safari/i.test(ua);
+// เบราว์เซอร์ในแอป LINE: ปล่อยให้ LINE เปิดลิงก์เดิมในเบราว์เซอร์ของเครื่อง (Safari/Chrome) ด้วยพารามิเตอร์ openExternalBrowser — ผลไพ่ที่เปิดแล้วอยู่ใน #s= จึงติดไปด้วย
+function shIsLine(){ return /Line\//i.test(navigator.userAgent || ''); }
+function shExternalUrl(){
+  try{ const u = new URL(location.href); u.searchParams.set('openExternalBrowser', '1'); return u.toString(); }
+  catch(e){ return location.href; }
 }
 
-function shRevokePreview(){
-  if(shPreviewUrl){ try{ URL.revokeObjectURL(shPreviewUrl); }catch(e){} shPreviewUrl = null; }
-  const box = document.getElementById('sharePreview');
-  if(box) box.innerHTML = '';
+// คัดลอกลิงก์ (ไปวางใน Safari/Chrome เมื่อเปิดในเบราว์เซอร์ภายนอกอัตโนมัติไม่ได้)
+function shCopy(text, btn){
+  const done = () => {
+    const old = btn.innerHTML;
+    btn.innerHTML = '<i class="ti ti-check" aria-hidden="true"></i>คัดลอกแล้ว';
+    setTimeout(() => { btn.innerHTML = old; }, 2200);
+  };
+  const fallback = () => {
+    try{
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length);
+      const ok = document.execCommand('copy'); ta.remove();
+      if(ok) done();
+    }catch(e){}
+  };
+  if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(text).then(done, fallback); }
+  else fallback();
 }
-// แสดงรูปในหน้าเว็บ: กดค้างที่รูปเพื่อ "บันทึกรูปภาพ/แชร์" ได้ในทุกมือถือ
-function shShowPreview(blob){
+
+// ไม่แสดงรูปพรีวิวในหน้าเว็บ — ในแอป LINE (บันทึกไฟล์ไม่ได้) แสดงเฉพาะปุ่มช่วยเปิดในเบราว์เซอร์ปกติ
+function shShowHelp(){
   const box = document.getElementById('sharePreview');
   if(!box) return;
-  if(shPreviewUrl){ try{ URL.revokeObjectURL(shPreviewUrl); }catch(e){} }
-  shPreviewUrl = URL.createObjectURL(blob);
-  box.innerHTML = '<img src="' + shPreviewUrl + '" alt="คำทำนายจากไพ่เทวะ รัตติกาล">' +
-    '<div class="shop-note">กดค้างที่รูป แล้วเลือก "บันทึกรูปภาพ" หรือ "แชร์"</div>';
+  if(!shIsLine()){ box.innerHTML = ''; return; }
+  box.innerHTML = '<div class="shop-links" style="margin-top:12px"><a class="shop-link primary" href="' + shExternalUrl() + '"><i class="ti ti-browser" aria-hidden="true"></i>เปิดในเบราว์เซอร์เพื่อบันทึกรูป</a>' +
+    '<a class="shop-link" href="#" data-copy-link><i class="ti ti-copy" aria-hidden="true"></i>คัดลอกลิงก์</a></div>';
+  const c = box.querySelector('[data-copy-link]');
+  if(c) c.addEventListener('click', (ev) => { ev.preventDefault(); shCopy(shExternalUrl(), c); });
 }
 
 function shDeliver(blob, say){
   const name = 'tewarattikan-prediction.png';
-  const mobile = shIsMobile(), inApp = shIsInApp();
-  shShowPreview(blob);                 // แสดงรูปในหน้าเว็บ กดค้างเพื่อบันทึกได้ในทุกมือถือ
-  if(!inApp) shDownload(blob, name);   // เบราว์เซอร์ในแอป (LINE ฯลฯ) มักดาวน์โหลดไฟล์ไม่ได้ จึงข้าม
-  say(inApp || mobile
-    ? 'กดค้างที่รูปด้านล่าง แล้วเลือก "บันทึกรูปภาพ" (หรือดูไฟล์ .png ในโฟลเดอร์ดาวน์โหลด)'
-    : 'บันทึกรูป .png เรียบร้อย');
+  shShowHelp();
+  if(shIsLine()){
+    // LINE บนมือถือสั่งดาวน์โหลดไฟล์ไม่ได้ (บางเครื่องจะพาออกจากหน้าเว็บ) จึงไม่ลองดาวน์โหลด
+    say('เปิดจากแอป LINE บันทึกไฟล์ไม่ได้ — กด "เปิดในเบราว์เซอร์เพื่อบันทึกรูป" หรือ "คัดลอกลิงก์" ไปวางใน Safari/Chrome (หรือกดเมนู ⋮ มุมขวาบน แล้วเลือกเปิดในเบราว์เซอร์) แล้วกด "บันทึกคำทำนาย" อีกครั้ง');
+    return;
+  }
+  shDownload(blob, name);
+  say(shIsMobile() ? 'บันทึกรูป .png เรียบร้อย (ดูไฟล์ในโฟลเดอร์ดาวน์โหลดหรือแอปไฟล์ของเครื่อง)' : 'บันทึกรูป .png เรียบร้อย');
 }
 
 function downloadReading(){
