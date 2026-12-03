@@ -1094,6 +1094,8 @@ function whyCat(cat, r){
   return `ไพ่เปิดทาง ${r.stat.good} ใบ และไพ่ปรับจังหวะ ${r.stat.mid} ใบ`;
 }
 
+let lastFinal = null;   // ข้อมูลสรุปล่าสุด ใช้สร้างรูปแชร์
+
 function renderFinalSummary(doScroll){
   if(!allDone()){ finalSummaryEl.innerHTML = ''; return; }
   const r = scoreCategories();
@@ -1110,6 +1112,7 @@ function renderFinalSummary(doScroll){
     boost:  { name:'ที่ห้อยโทรศัพท์หินมงคล รุ่น All-in-One (รวมหินมงคลไว้ในเส้นเดียว)', kind:'ที่ห้อยโทรศัพท์', u:L.phoneAll }
   };
   const pick = PICK[top];
+  lastFinal = { r, top, cat, pick };
   finalSummaryEl.innerHTML = `
     <div class="final-card">
       <div class="final-title"><i class="ti ti-sparkles" aria-hidden="true"></i>สรุปคำทำนายจากไพ่ทั้ง 5 ใบ</div>
@@ -1132,15 +1135,256 @@ function renderFinalSummary(doScroll){
             <a class="shop-link" href="https://www.moothongmon.com/" target="_blank" rel="noopener"><i class="ti ti-shopping-bag" aria-hidden="true"></i>เข้าร้าน moothongmon.com</a></div>
         </div>
       </div>
+    </div>
+    <div class="final-card">
+      <div class="final-title"><i class="ti ti-photo" aria-hidden="true"></i>แชร์คำทำนายของคุณ</div>
+      <p class="final-text">บันทึกคำทำนายพร้อมไพ่ทั้ง 5 ใบ คำสรุป หินมงคลที่แนะนำ และ QR Code LINE เป็นรูปภาพ .png</p>
+      <div class="shop-links">
+        <a class="shop-link primary" href="#" data-action="share"><i class="ti ti-share" aria-hidden="true"></i>แชร์คำทำนาย</a>
+        <a class="shop-link" href="#" data-action="download"><i class="ti ti-download" aria-hidden="true"></i>ดาวน์โหลดรูป .png</a>
+      </div>
+      <div class="shop-note" id="shareStatus"></div>
     </div>`;
   if(doScroll){
     setTimeout(() => { try{ finalSummaryEl.scrollIntoView({ behavior:'smooth', block:'start' }); }catch(e){} }, 900);
   }
 }
 finalSummaryEl.addEventListener('click', (e) => {
-  const a = e.target.closest('[data-action="line"]');
-  if(a){ e.preventDefault(); openLineModal(); }
+  const a = e.target.closest('[data-action]');
+  if(!a) return;
+  const act = a.dataset.action;
+  if(act === 'line'){ e.preventDefault(); openLineModal(); }
+  else if(act === 'share' || act === 'download'){ e.preventDefault(); shareReading(act); }
 });
+
+/* ===== แชร์ / ดาวน์โหลดคำทำนายเป็นรูป PNG (วาดด้วย canvas ไม่ต้องใช้ไลบรารี) ===== */
+const SH_SERIF = '"Noto Serif Thai", "Noto Sans Thai", serif';
+const SH_SANS  = '"Noto Sans Thai", sans-serif';
+const SH_TONE_COLOR = { good:'#E4C877', warn:'#E3A3C0', mid:'#B79A7C' };
+let shBusy = false;
+
+function shLoadImg(src){
+  return new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
+}
+async function shEnsureFonts(){
+  try{
+    await Promise.all([
+      document.fonts.load('600 40px "Noto Serif Thai"'),
+      document.fonts.load('400 24px "Noto Sans Thai"'),
+      document.fonts.load('500 24px "Noto Sans Thai"'),
+      document.fonts.load('600 24px "Noto Sans Thai"')
+    ]);
+  }catch(e){}
+}
+// ตัดบรรทัดภาษาไทย: ใช้ Intl.Segmenter (ตัดตามคำ) ถ้าไม่มีให้ตัดทีละตัวอักษร
+function shWrap(ctx, text, maxW){
+  let toks;
+  try{
+    toks = (typeof Intl !== 'undefined' && Intl.Segmenter)
+      ? Array.from(new Intl.Segmenter('th', { granularity:'word' }).segment(text), x => x.segment)
+      : Array.from(text);
+  }catch(e){ toks = Array.from(text); }
+  const flat = [];
+  toks.forEach(t => { if(ctx.measureText(t).width > maxW){ Array.from(t).forEach(c => flat.push(c)); } else flat.push(t); });
+  const lines = []; let line = '';
+  flat.forEach(t => {
+    const test = line + t;
+    if(line && ctx.measureText(test).width > maxW){ lines.push(line.trim()); line = t.replace(/^\s+/, ''); }
+    else line = test;
+  });
+  if(line.trim()) lines.push(line.trim());
+  return lines;
+}
+function shPara(ctx, text, x, y, maxW, font, color, lh, align){
+  ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align || 'left';
+  const lines = shWrap(ctx, text, maxW);
+  lines.forEach((ln, i) => ctx.fillText(ln, x, y + i * lh));
+  return y + lines.length * lh;
+}
+function shRound(ctx, x, y, w, h, r){
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+// วาดรูปทั้งใบ; H = null คือรอบวัดความสูง (ยังไม่วาดพื้นหลัง) แล้วคืนค่าความสูงรวม
+function shDraw(ctx, W, H, d, imgs, qr){
+  const PAD = 60, CW = W - PAD * 2;
+  const SOFT = '#E4C877', TXT = '#F2E7D8', MUTED = '#B79A7C';
+  if(H){
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#2B190C'); g.addColorStop(1, '#120A04');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = 'rgba(201,162,75,.6)'; ctx.lineWidth = 3; ctx.strokeRect(18, 18, W - 36, H - 36);
+    ctx.strokeStyle = 'rgba(201,162,75,.28)'; ctx.lineWidth = 1; ctx.strokeRect(28, 28, W - 56, H - 56);
+  }
+  ctx.textBaseline = 'alphabetic';
+  let y = 124;
+
+  // หัวกระดาษ
+  ctx.textAlign = 'center'; ctx.fillStyle = SOFT; ctx.font = `600 60px ${SH_SERIF}`;
+  ctx.fillText('คำทำนายจากไพ่เทวะ รัตติกาล', W / 2, y);
+  y += 64; ctx.fillStyle = TXT; ctx.font = `500 32px ${SH_SANS}`;
+  ctx.fillText('พยากรณ์โดย "แหม่ม มูต้องมนต์"', W / 2, y);
+  y += 30;
+  ctx.strokeStyle = 'rgba(201,162,75,.55)'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(PAD + 140, y); ctx.lineTo(W - PAD - 140, y); ctx.stroke();
+  y += 44;
+
+  // ไพ่ที่เปิดทั้ง 5 ใบ
+  const n = d.r.rows.length, gap = 16, cw = Math.floor((CW - gap * (n - 1)) / n);
+  let ratio = 1.65;
+  const first = imgs.find(im => im && im.width);
+  if(first) ratio = Math.min(1.9, Math.max(1.3, first.height / first.width));
+  const ch = Math.round(cw * ratio);
+  d.r.rows.forEach((row, i) => {
+    const x = PAD + i * (cw + gap), im = imgs[i];
+    ctx.save(); shRound(ctx, x, y, cw, ch, 10); ctx.clip();
+    if(im && im.width){
+      const sc = Math.max(cw / im.width, ch / im.height), sw = cw / sc, sh = ch / sc;
+      ctx.drawImage(im, (im.width - sw) / 2, (im.height - sh) / 2, sw, sh, x, y, cw, ch);
+    }else{
+      ctx.fillStyle = '#F6F0E4'; ctx.fillRect(x, y, cw, ch);
+      shPara(ctx, row.card.name, x + cw / 2, y + ch / 2 - 10, cw - 20, `600 22px ${SH_SERIF}`, '#2C2440', 32, 'center');
+    }
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(201,162,75,.85)'; ctx.lineWidth = 2; shRound(ctx, x, y, cw, ch, 10); ctx.stroke();
+  });
+  y += ch + 36;
+  let bottom = y;
+  d.r.rows.forEach((row, i) => {
+    const cx = PAD + i * (cw + gap) + cw / 2;
+    let yy = shPara(ctx, row.aspect.label, cx, y, cw + gap - 6, `600 21px ${SH_SANS}`, SOFT, 28, 'center');
+    row.card.name.split(' — ').forEach((part, k) => {
+      yy = shPara(ctx, part, cx, yy + (k === 0 ? 2 : 0), cw + gap - 6,
+        k === 0 ? `500 19px ${SH_SANS}` : `400 17px ${SH_SANS}`, k === 0 ? TXT : MUTED, 25, 'center');
+    });
+    bottom = Math.max(bottom, yy);
+  });
+  y = bottom + 60;
+
+  const sectionTitle = (t) => {
+    ctx.textAlign = 'left'; ctx.fillStyle = SOFT; ctx.font = `600 36px ${SH_SERIF}`;
+    ctx.fillText(t, PAD, y);
+    y += 20; ctx.strokeStyle = 'rgba(201,162,75,.4)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(PAD, y); ctx.lineTo(W - PAD, y); ctx.stroke();
+    y += 40;
+  };
+
+  // สรุปคำทำนายจากไพ่ทั้ง 5 ใบ
+  sectionTitle('สรุปคำทำนายจากไพ่ทั้ง 5 ใบ');
+  d.r.rows.forEach(row => {
+    ctx.fillStyle = 'rgba(0,0,0,.28)'; shRound(ctx, PAD, y, CW, 52, 10); ctx.fill();
+    ctx.strokeStyle = 'rgba(201,162,75,.22)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.textAlign = 'left'; ctx.font = `600 24px ${SH_SANS}`; ctx.fillStyle = SOFT;
+    ctx.fillText(row.aspect.label, PAD + 18, y + 34);
+    const lw = ctx.measureText(row.aspect.label).width;
+    ctx.font = `400 24px ${SH_SANS}`; ctx.fillStyle = TXT;
+    ctx.fillText(' · ' + row.card.name, PAD + 18 + lw, y + 34);
+    ctx.textAlign = 'right'; ctx.font = `500 22px ${SH_SANS}`; ctx.fillStyle = SH_TONE_COLOR[row.tone];
+    ctx.fillText(TONE_LABEL[row.tone], PAD + CW - 18, y + 34);
+    y += 60;
+  });
+  y += 46;
+  y = shPara(ctx, 'ภาพรวมของไพ่ชุดนี้เน้นที่: ' + d.cat.title, PAD, y, CW, `600 28px ${SH_SANS}`, SOFT, 42);
+  y = shPara(ctx, d.cat.text, PAD, y + 6, CW, `400 25px ${SH_SANS}`, TXT, 42);
+  y += 36;
+
+  // แนะนำหินมงคล
+  sectionTitle('แนะนำหินมงคล');
+  const IN = CW - 56;
+  ctx.font = `600 28px ${SH_SANS}`;
+  const nameL = shWrap(ctx, d.pick.name, IN);
+  ctx.font = `400 23px ${SH_SANS}`;
+  const whyL = shWrap(ctx, d.pick.kind + ' · ' + whyCat(d.top, d.r), IN);
+  ctx.font = `500 23px ${SH_SANS}`;
+  const siteL = shWrap(ctx, 'สั่งทำพิเศษตามวันเกิด และดูสินค้าได้ที่ www.moothongmon.com', IN);
+  const boxH = 30 + nameL.length * 40 + 8 + whyL.length * 34 + 14 + siteL.length * 34 + 18;
+  ctx.fillStyle = 'rgba(228,200,119,.08)'; shRound(ctx, PAD, y, CW, boxH, 12); ctx.fill();
+  ctx.strokeStyle = 'rgba(228,200,119,.75)'; ctx.lineWidth = 1.5; ctx.stroke();
+  let by = y + 30 + 28;
+  ctx.textAlign = 'left';
+  ctx.font = `600 28px ${SH_SANS}`; ctx.fillStyle = TXT;
+  nameL.forEach((ln, i) => ctx.fillText(ln, PAD + 28, by + i * 40)); by += nameL.length * 40 + 8;
+  ctx.font = `400 23px ${SH_SANS}`; ctx.fillStyle = MUTED;
+  whyL.forEach((ln, i) => ctx.fillText(ln, PAD + 28, by + i * 34)); by += whyL.length * 34 + 14;
+  ctx.font = `500 23px ${SH_SANS}`; ctx.fillStyle = SOFT;
+  siteL.forEach((ln, i) => ctx.fillText(ln, PAD + 28, by + i * 34));
+  y += boxH + 56;
+
+  // QR Code LINE
+  const QB = 300; let qw = 0, qh = 0;
+  if(qr && qr.width){
+    const sc = Math.min(QB / qr.width, QB / qr.height); qw = qr.width * sc; qh = qr.height * sc;
+    ctx.fillStyle = '#FFFFFF'; shRound(ctx, PAD, y, qw + 24, qh + 24, 14); ctx.fill();
+    ctx.drawImage(qr, PAD + 12, y + 12, qw, qh);
+  }
+  const tx = qw ? PAD + qw + 24 + 40 : PAD, tw = W - PAD - tx;
+  let ty = y + 56;
+  ty = shPara(ctx, 'ดูดวงส่วนตัวกับ แหม่ม มูต้องมนต์', tx, ty, tw, `600 34px ${SH_SERIF}`, SOFT, 50);
+  ty = shPara(ctx, 'สแกน QR Code LINE เพื่อปรึกษาดวงชะตาแบบส่วนตัวได้เลยค่ะ', tx, ty + 6, tw, `400 26px ${SH_SANS}`, TXT, 42);
+  ty = shPara(ctx, 'www.moothongmon.com', tx, ty + 10, tw, `500 25px ${SH_SANS}`, SOFT, 38);
+  y += Math.max(qh ? qh + 24 : 0, ty - y) + 52;
+
+  ctx.textAlign = 'center'; ctx.font = `400 18px ${SH_SANS}`; ctx.fillStyle = MUTED;
+  ctx.fillText('© 2024 ไพ่เทวะรัตติกาล โดย แหม่ม มูต้องมนต์ สงวนลิขสิทธิ์ตามกฎหมาย', W / 2, y);
+  return y + 56;
+}
+
+async function shBuildBlob(withCards){
+  await shEnsureFonts();
+  const d = lastFinal, W = 1080;
+  const imgs = await Promise.all(d.r.rows.map(x => withCards ? shLoadImg(x.card.img) : Promise.resolve(null)));
+  const qr = await shLoadImg(document.getElementById('lineQrImage').src);
+  const probe = document.createElement('canvas'); probe.width = W; probe.height = 10;
+  const H = Math.ceil(shDraw(probe.getContext('2d'), W, null, d, imgs, qr));
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  shDraw(cv.getContext('2d'), W, H, d, imgs, qr);
+  return await new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error('toBlob failed')), 'image/png'));
+}
+
+function shDownload(blob, name){
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+async function shareReading(mode){
+  if(shBusy || !lastFinal) return;
+  shBusy = true;
+  const st = document.getElementById('shareStatus');
+  const say = (t) => { if(st) st.textContent = t; };
+  say('กำลังสร้างรูปคำทำนาย...');
+  try{
+    let blob;
+    try{ blob = await shBuildBlob(true); }
+    catch(e){ blob = await shBuildBlob(false); }   // เปิดไฟล์จากเครื่องโดยตรง รูปไพ่อาจถูกบล็อก → สร้างแบบไม่มีรูปไพ่
+    const name = 'tewarattikan-prediction.png';
+    const file = new File([blob], name, { type:'image/png' });
+    if(mode === 'share' && navigator.canShare && navigator.canShare({ files:[file] })){
+      try{
+        await navigator.share({ files:[file], title:'คำทำนายจากไพ่เทวะ รัตติกาล' });
+        say('แชร์เรียบร้อย'); return;
+      }catch(e){
+        if(e && e.name === 'AbortError'){ say(''); return; }
+      }
+    }
+    shDownload(blob, name);
+    say(mode === 'share'
+      ? 'อุปกรณ์นี้แชร์ไฟล์ตรงๆ ไม่ได้ จึงบันทึกรูป .png ให้แทน นำไปแชร์ต่อได้เลย'
+      : 'บันทึกรูป .png เรียบร้อย');
+  }catch(e){
+    say('สร้างรูปไม่สำเร็จ กรุณาลองอีกครั้ง');
+  }finally{
+    shBusy = false;
+  }
+}
 
 /* ===== บันทึก/กู้คืนสถานะ (ย้อนกลับหรือรีเฟรชแล้วไพ่ที่เปิดแล้วยังอยู่) ===== */
 const STORAGE_KEY = 'tewarattikan_reading_v4';
