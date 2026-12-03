@@ -439,6 +439,48 @@
   @media (max-width:600px){
     body{padding:32px 12px 60px;}
   }
+
+  /* ===== คำแนะนำหินมงคล + สรุปท้ายคำทำนาย ===== */
+  .shop-card,.final-card{
+    background:rgba(0,0,0,.28);border:1px solid rgba(201,162,75,.4);border-radius:12px;
+    padding:14px 16px;margin-top:16px;animation:rise .4s ease both;
+  }
+  .shop-card.tone-good{border-color:rgba(228,200,119,.75);}
+  .shop-card.tone-warn{border-color:rgba(176,112,143,.8);}
+  .shop-title,.final-title{
+    font-family:'Noto Serif Thai',serif;font-weight:600;font-size:14px;color:var(--gold-soft);
+    display:flex;align-items:center;gap:6px;margin-bottom:6px;
+  }
+  .shop-reason,.final-text{font-size:13px;line-height:1.65;color:var(--text);margin:0 0 10px;}
+  .shop-links{display:flex;flex-wrap:wrap;gap:8px;}
+  .shop-link{
+    font-family:'Noto Sans Thai',sans-serif;font-size:12.5px;padding:7px 12px;border-radius:999px;
+    border:1px solid rgba(201,162,75,.5);color:var(--gold-soft);text-decoration:none;
+    background:rgba(255,255,255,.04);cursor:pointer;display:inline-flex;align-items:center;gap:5px;
+    transition:background .15s ease,color .15s ease,transform .15s ease;
+  }
+  .shop-link:hover{background:rgba(201,162,75,.18);color:#fff;transform:translateY(-1px);}
+  .shop-link.primary{background:linear-gradient(180deg,var(--gold-soft),var(--gold));color:#2A1E08;border-color:transparent;font-weight:600;}
+  .shop-link.primary:hover{color:#2A1E08;}
+  .shop-note{font-size:11px;color:var(--text-muted);margin-top:12px;line-height:1.55;}
+  .final-sub{font-size:12px;color:var(--text-muted);margin:12px 0 6px;font-weight:600;letter-spacing:.02em;}
+  .recap{display:grid;gap:6px;margin:0 0 12px;}
+  .recap-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;
+    padding:6px 10px;border:1px solid rgba(201,162,75,.18);border-radius:8px;background:rgba(255,255,255,.03);}
+  .recap-row b{color:var(--gold-soft);font-weight:600;}
+  .tone-badge{font-size:10.5px;padding:1px 8px;border-radius:999px;border:1px solid;white-space:nowrap;}
+  .tone-badge.good{color:#E4C877;border-color:rgba(228,200,119,.6);}
+  .tone-badge.warn{color:#E3A3C0;border-color:rgba(176,112,143,.8);}
+  .tone-badge.mid{color:var(--text-muted);border-color:rgba(183,154,124,.5);}
+  .rank-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px;}
+  .rank-item{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid rgba(201,162,75,.25);
+    border-radius:10px;background:rgba(255,255,255,.03);}
+  .rank-item.top{border-color:var(--gold-soft);box-shadow:0 0 0 1px rgba(228,200,119,.25);}
+  .rank-no{flex:0 0 28px;height:28px;border-radius:50%;background:linear-gradient(180deg,var(--gold-soft),var(--gold));
+    color:#2A1E08;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:14px;}
+  .rank-body{min-width:0;flex:1;}
+  .rank-name{font-weight:600;font-size:13.5px;color:var(--text);}
+  .rank-why{font-size:12px;color:var(--text-muted);margin:2px 0 8px;line-height:1.5;}
 </style>
 </head>
 <body>
@@ -474,7 +516,7 @@
   <header>
     <div class="eyebrow"><span class="eyebrow-lines"><span>คำทำนายจากไพ่</span><span>เทวะ รัตติกาล</span></span></div>
     <h1>พยากรณ์โดย<br>"แหม่ม มูต้องมนต์"</h1>
-    <p class="sub">เลือกด้านที่ต้องการทำนาย กด "PICK A CARD" แล้วแตะไพ่เพื่อเปิดดูคำทำนาย</p>
+    <p class="sub">เลือกด้านที่ต้องการทำนาย กด "PICK A CARD" แล้วแตะไพ่เพื่อเปิดดูคำทำนาย<br>เปิดให้ครบ 5 ด้าน เพื่อรับคำสรุปและหินมงคลที่เหมาะกับคุณ</p>
   </header>
 
   <div class="aspect-picker" id="aspectPicker" role="group" aria-label="เลือกด้านที่ต้องการทำนาย"></div>
@@ -489,6 +531,9 @@
   <div id="topicSummaries" style="margin:16px 0 0;"></div>
 
   <div class="spread" id="spread" aria-live="polite"></div>
+
+  <div id="shopRec"></div>
+  <div id="finalSummary"></div>
 
   <div class="draw-area draw-area-bottom">
     <button class="reset-btn" id="resetBtn2" disabled>จบคำทำนาย / เริ่มทำนายใหม่</button>
@@ -685,35 +730,63 @@ function setResetBtnsState(enabled){
   lineLinkBottomEl.classList.toggle('ready', enabled);
 }
 
-let usedCardIndices = new Set(); // deck indices used in this reading
-let currentAspect = null;        // the one topic chosen for this reading
-let pendingDraw = null;          // { indices:[i,i,i], revealed:Set() } — the current 3-card draw
-let readingLocked = false;       // true once at least one card has been opened — locks topic switching
+const shopRecEl = document.getElementById('shopRec');
+const finalSummaryEl = document.getElementById('finalSummary');
+const TOTAL_ASPECTS = ASPECTS.length;
+
+let readings = {};        // aspectKey -> deckIndex : ไพ่ที่เปิดแล้วในแต่ละด้าน (ด้านละ 1 ใบ รวม 5 ใบ)
+let currentAspect = null; // ด้านที่กำลังเลือก/เปิดอยู่
+let pendingDraw = null;   // { indices:[i], revealed:Set() } — ไพ่ที่จั่วอยู่ของด้านปัจจุบัน
+
+function usedIndices(){ return new Set(Object.values(readings)); }
+function openedCount(){ return Object.keys(readings).length; }
+function allDone(){ return openedCount() >= TOTAL_ASPECTS; }
+
+function updateHint(){
+  const n = openedCount();
+  if(n === 0){ hintEl.textContent = ''; return; }
+  hintEl.textContent = allDone()
+    ? 'เปิดครบทั้ง 5 ด้านแล้ว — ดูคำสรุปและหินมงคลที่แนะนำด้านล่างได้เลย'
+    : `เปิดแล้ว ${n}/${TOTAL_ASPECTS} ด้าน — เลือกด้านถัดไป แล้วกด "PICK A CARD"`;
+}
 
 function renderAspectPicker(){
   aspectPickerEl.innerHTML = ASPECTS.map(o => {
+    const done = readings[o.key] !== undefined;
     const active = currentAspect === o.key;
-    return `<button type="button" class="aspect-pill${active ? ' active' : ''}" data-key="${o.key}" ${readingLocked ? 'disabled' : ''}>
-      <i class="ti ${o.icon}" aria-hidden="true"></i>${o.label}
+    const cls = (active ? ' active' : '') + (done && !active ? ' done' : '');
+    return `<button type="button" class="aspect-pill${cls}" data-key="${o.key}">
+      <i class="ti ${done ? 'ti-circle-check' : o.icon}" aria-hidden="true"></i>${o.label}
     </button>`;
   }).join('');
-  aspectPickerEl.querySelectorAll('.aspect-pill:not([disabled])').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const key = btn.dataset.key;
-      if(key === currentAspect) return;
-      currentAspect = key;
-      pendingDraw = null;
-      spreadEl.innerHTML = '';
-      topicSummariesEl.innerHTML = '';
-      revisitEl.innerHTML = '';
-      renderAspectPicker();
-      hintEl.textContent = '';
-    });
+  aspectPickerEl.querySelectorAll('.aspect-pill').forEach(btn => {
+    btn.addEventListener('click', () => selectAspect(btn.dataset.key));
   });
 }
 
+function selectAspect(key){
+  if(key === currentAspect) return;
+  currentAspect = key;
+  spreadEl.innerHTML = '';
+  topicSummariesEl.innerHTML = '';
+  revisitEl.innerHTML = '';
+  shopRecEl.innerHTML = '';
+  pendingDraw = null;
+  if(readings[key] !== undefined){            // ด้านที่เปิดแล้ว → แสดงไพ่ใบเดิมให้อ่านซ้ำ
+    const idx = readings[key];
+    pendingDraw = { indices:[idx], revealed:new Set([idx]) };
+    renderSpread(false);
+    renderDonateBanner();
+    renderShopRec(DECK[idx], key);
+  }
+  renderAspectPicker();
+  updateHint();
+  saveState();
+}
+
 function pickOneUnused(){
-  const available = DECK.map((_, i) => i).filter(i => !usedCardIndices.has(i));
+  const used = usedIndices();
+  const available = DECK.map((_, i) => i).filter(i => !used.has(i));
   const idx = Math.floor(Math.random() * available.length);
   return [available[idx]];
 }
@@ -741,9 +814,13 @@ function drawOptions(){
     hintEl.textContent = 'กรุณาเลือกด้านที่ต้องการทำนายก่อนกด "PICK A CARD"';
     return;
   }
-  if(readingLocked) return; // already opening a card — must finish or reset first
+  if(readings[currentAspect] !== undefined){
+    hintEl.textContent = allDone() ? 'เปิดครบทั้ง 5 ด้านแล้ว' : 'ด้านนี้เปิดไพ่แล้ว กรุณาเลือกด้านอื่นที่ยังไม่ได้เปิด';
+    return;
+  }
   pendingDraw = { indices: pickOneUnused(), revealed: new Set() };
   renderSpread(true);
+  saveState();
   triggerLightningFlash(); // กด PICK A CARD สำเร็จ → ฟ้าแลบทันที
 }
 
@@ -828,8 +905,7 @@ function openCard(card, deckIndex){
   if(!pendingDraw || pendingDraw.revealed.has(deckIndex)) return;
 
   pendingDraw.revealed.add(deckIndex);
-  usedCardIndices.add(deckIndex);
-  readingLocked = true;
+  readings[currentAspect] = deckIndex;
   renderAspectPicker();
 
   if(audioCtx && ambientRunning){
@@ -838,19 +914,22 @@ function openCard(card, deckIndex){
 
   renderMeaningPanel(card);
   renderDonateBanner();
+  renderShopRec(card, currentAspect);
   setResetBtnsState(true);
-  hintEl.textContent = '';
+  updateHint();
+  if(allDone()) renderFinalSummary(true);
   saveState();
 }
 
 function resetAll(){
-  usedCardIndices = new Set();
+  readings = {};
   currentAspect = null;
   pendingDraw = null;
-  readingLocked = false;
   spreadEl.innerHTML = '';
   topicSummariesEl.innerHTML = '';
   revisitEl.innerHTML = '';
+  shopRecEl.innerHTML = '';
+  finalSummaryEl.innerHTML = '';
   setResetBtnsState(false);
   renderAspectPicker();
   hintEl.textContent = '';
@@ -873,15 +952,206 @@ resetBtn2.addEventListener('click', () => {
   if(!resetBtn2.disabled) resetAll();
 });
 
-// initial state on load — restore any in-progress/completed reading (survives back-navigation / reload)
-const STORAGE_KEY = 'tewarattikan_reading_v3';
+/* ===== หินมงคลที่แนะนำ: ลิงก์ไปร้าน moothongmon.com ===== */
+const SHOP_BASE = 'https://www.moothongmon.com/';
+const U = p => SHOP_BASE + encodeURI(p);
+
+const L = {
+  money:   U('กลุ่มสินค้า-4898-1-เสริมด้าน-การเงิน-โชคลาภ.html'),
+  work:    U('กลุ่มสินค้า-4897-1-ส่งเสริมด้าน-การงานอาชีพ.html'),
+  love:    U('กลุ่มสินค้า-4896-1-ส่งเสริม-ด้านความรัก.html'),
+  protect: U('กลุ่มสินค้า-4899-1-คุ้มครอง-แคล้วคลาด-ปลอดภัย.html'),
+  obstacle:U('กลุ่มสินค้า-4900-1-ฝ่าฟันอุปสรรค.html'),
+  stones:  U('หมวดหมู่สินค้า-74115-1-หินมงคลแท้.html'),
+  bracelets:U('หมวดหมู่สินค้า-74117-1-สร้อยข้อมือหินมงคล.html'),
+  phones:  U('หมวดหมู่สินค้า-74118-1-ที่ห้อยโทรศัพท์-เสริมดวง.html'),
+  cleanse: U('หมวดหมู่สินค้า-74120-1-อุปกรณ์ชุดล้างพลังงาน.html'),
+  custom:  U('รายละเอียดสินค้า-851894-1-สั่งทำพิเศษ-ตามวันเกิด-custom.html'),
+  reading: U('ดูบทความ-231540-1-ดูดวงพยากรณ์ส่วนตัว.html'),
+  phoneMoney: U('รายละเอียดสินค้า-851524-รุ่น-เจรจาพารวย-การเงิน-โชคลาภ-การขาย-เรียกทรัพย์-ห้อยโทร.html'),
+  braceMoney: U('รายละเอียดสินค้า-851603-รุ่น-เจรจาพารวย-การเงิน-โชคลาภ-การขาย-เรียกทรัพย์-สร้อยข้อ.html'),
+  phoneLove:  U('รายละเอียดสินค้า-851527-รุ่น-ความรัก-คู่ครอง-เมตตามหานิยม-เสริมเสน่ห์-ห้อยโทรศัพท์.html'),
+  braceLove:  U('รายละเอียดสินค้า-851608-รุ่น-ความรัก-คู่ครอง-เมตตามหานิยม-เสริมเสน่ห์-สร้อยข้อมือห.html'),
+  phoneProtect:U('รายละเอียดสินค้า-851533-รุ่น-เกราะคุ้มครอง-แคล้วคลาด-เดินทางปลอดภัย-ห้อยโทรศัพท์หิ.html'),
+  braceProtect:U('รายละเอียดสินค้า-851615-รุ่น-เกราะคุ้มครอง-แคล้วคลาด-เดินทางปลอดภัย-สร้อยข้อมือหิน.html'),
+  phoneWork:  U('รายละเอียดสินค้า-851543-รุ่น-ฉลาดปราชญ์เปรื่อง-จัดระเบียบความคิด-กระตุ้นไอเดีย-และเพ.html'),
+  phoneAll:   U('รายละเอียดสินค้า-851551-รุ่น-รวมหินมงคล-ไว้ในเส้นเดียว-all-in-one-ห้อยโทรศัพท์หินม.html')
+};
+
+const THEMES = {
+  money:{ name:'หินเสริมการเงิน โชคลาภ การค้าขาย',
+    links:[ {t:'ดูหมวดเสริมการเงิน & โชคลาภ', u:L.money, p:1}, {t:'ห้อยโทรศัพท์ รุ่นเจรจาพารวย', u:L.phoneMoney}, {t:'สร้อยข้อมือ รุ่นเจรจาพารวย', u:L.braceMoney} ] },
+  work:{ name:'หินหนุนการงาน สติปัญญา การตัดสินใจ',
+    links:[ {t:'ดูหมวดส่งเสริมการงานอาชีพ', u:L.work, p:1}, {t:'ห้อยโทรศัพท์ รุ่นฉลาดปราชญ์เปรื่อง', u:L.phoneWork} ] },
+  love:{ name:'หินเสริมความรัก เมตตามหานิยม',
+    links:[ {t:'ดูหมวดส่งเสริมความรัก', u:L.love, p:1}, {t:'ห้อยโทรศัพท์ รุ่นความรัก-เมตตามหานิยม', u:L.phoneLove}, {t:'สร้อยข้อมือ รุ่นความรัก-เมตตามหานิยม', u:L.braceLove} ] },
+  protect:{ name:'หินคุ้มครอง แคล้วคลาด ฝ่าฟันอุปสรรค',
+    links:[ {t:'ดูหมวดคุ้มครอง แคล้วคลาด ปลอดภัย', u:L.protect, p:1}, {t:'หมวดฝ่าฟันอุปสรรค', u:L.obstacle}, {t:'ห้อยโทรศัพท์ รุ่นเกราะคุ้มครอง', u:L.phoneProtect}, {t:'สร้อยข้อมือ รุ่นเกราะคุ้มครอง', u:L.braceProtect} ] },
+  allin:{ name:'หินหนุนดวงรอบด้าน (รวมหินมงคลไว้ในเส้นเดียว)',
+    links:[ {t:'ห้อยโทรศัพท์ รุ่น All-in-One', u:L.phoneAll, p:1}, {t:'ดูหินมงคลแท้ทั้งหมด', u:L.stones}, {t:'สร้อยข้อมือหินมงคล', u:L.bracelets} ] }
+};
+
+// ด้านของไพ่ → ธีมหินที่ตรงกับด้านนั้น (finance = ไพ่อยากบอกอะไร / luck = การเงิน)
+const ASPECT_THEME = { finance:'allin', work:'work', love:'love', luck:'money', future:'allin' };
+
+// โทนของไพ่แต่ละใบ: good = เปิดทาง/ก้าวหน้า, warn = เตือน/อุปสรรค/อารมณ์แปรปรวน/เรื่องค้างคา, mid = ต้องปรับจังหวะ
+const CARD_TONE = {0:'warn',1:'mid',2:'mid',3:'good',4:'good',5:'mid',6:'warn',7:'warn',8:'mid',9:'warn',
+  10:'mid',11:'warn',12:'warn',13:'warn',14:'mid',15:'warn',16:'warn',17:'good',18:'warn',19:'good',
+  20:'mid',21:'good',22:'mid',23:'mid',24:'mid',25:'warn'};
+// บางใบโทนต่างกันตามด้าน (ดูจากเนื้อหาคำทำนายของแต่ละด้าน)
+const TONE_OVERRIDE = {
+  4:{work:'mid', love:'warn'}, 5:{luck:'warn'}, 14:{luck:'warn'}, 17:{work:'mid', love:'mid', luck:'mid'},
+  19:{work:'mid', luck:'mid'}, 21:{finance:'mid', love:'warn', luck:'warn'}, 23:{luck:'good'}
+};
+function toneOf(deckIndex, key){
+  return (TONE_OVERRIDE[deckIndex] && TONE_OVERRIDE[deckIndex][key]) || CARD_TONE[deckIndex] || 'mid';
+}
+const TONE_LABEL = { good:'ไพ่เปิดทาง', mid:'ไพ่ปรับจังหวะ', warn:'ไพ่เตือน' };
+
+function linkHtml(l, primary){
+  return `<a class="shop-link${primary ? ' primary' : ''}" href="${l.u}" target="_blank" rel="noopener"><i class="ti ti-diamond" aria-hidden="true"></i>${l.t}</a>`;
+}
+
+// ปิดกล่องแนะนำหินใต้ไพ่แต่ละใบ (เหลือเฉพาะ "แนะนำหินมงคล" ตอนสรุปครบ 5 ใบ) — ตั้งเป็น true เพื่อเปิดกลับ
+const SHOW_CARD_REC = false;
+
+function renderShopRec(card, key){
+  if(!SHOW_CARD_REC){ shopRecEl.innerHTML = ''; return; }
+  const idx = DECK.indexOf(card);
+  const tone = toneOf(idx, key);
+  const aspect = ASPECTS.find(a => a.key === key);
+  const own = ASPECT_THEME[key];
+  let title, why, themes;
+  if(tone === 'good'){
+    title = 'เสริมจังหวะดี — หินมงคลที่เหมาะกับไพ่ใบนี้';
+    why = `ไพ่ใบนี้ในด้าน “${aspect.label}” เปิดทางและมีจังหวะก้าวหน้า เสริมแต้มต่อด้วยหินมงคลที่ตรงกับด้านนี้ เพื่อให้โอกาสที่เข้ามาไปได้ไกลขึ้น`;
+    themes = [own];
+  }else if(tone === 'warn'){
+    title = 'ปัดเป่าและคุ้มครอง — หินมงคลที่เหมาะกับไพ่ใบนี้';
+    why = `ไพ่ใบนี้ในด้าน “${aspect.label}” เป็นไพ่เตือนให้ระวังอุปสรรค อารมณ์ที่แปรปรวน หรือเรื่องที่ยังค้างคา เลือกหินที่ช่วยคุ้มครอง ปรับสมดุลใจ และชำระล้างพลังงานที่ติดค้าง`;
+    themes = ['protect'].concat(own === 'allin' ? [] : [own]);
+  }else{
+    title = 'ปรับจังหวะให้นิ่ง — หินมงคลที่เหมาะกับไพ่ใบนี้';
+    why = `ไพ่ใบนี้ในด้าน “${aspect.label}” อยู่ในช่วงปรับจังหวะ ทั้งโอกาสและข้อควรระวังปะปนกัน เลือกหินที่หนุนด้านนี้ให้นิ่งและมั่นคง`;
+    themes = [own, 'protect'];
+  }
+  const links = [];
+  themes.forEach((t, n) => THEMES[t].links.forEach((l, i) => {
+    if(n === 0 || i < 2) links.push({ t:l.t, u:l.u, p: n === 0 && i === 0 });
+  }));
+  if(tone === 'warn') links.push({ t:'ชุดล้างพลังงาน', u:L.cleanse });
+  links.push({ t:'สั่งทำพิเศษตามวันเกิด', u:L.custom });
+  shopRecEl.innerHTML = `
+    <div class="shop-card tone-${tone}">
+      <div class="shop-title"><i class="ti ti-diamond" aria-hidden="true"></i>${title}</div>
+      <p class="shop-reason">${why}</p>
+      <div class="shop-links">${links.map(l => linkHtml(l, l.p)).join('')}</div>
+    </div>`;
+}
+
+/* ===== สรุปเมื่อเปิดครบ 5 ใบ: เลือก 1 หมวด + เรียงหินมงคล 1–5 ===== */
+const CATS = {
+  money:{ title:'หมวดการเงิน โชคลาภ และการค้าขาย', theme:'money',
+    text:'จังหวะการเงินและกระแสเงินสดของแต่ละคนมีจังหวะขึ้นลงไม่เท่ากัน หากใบนี้ชี้ทางให้แล้ว แต่อยากรู้ว่าดวงชะตาช่วงนี้เหมาะรับทรัพย์ เจรจา หรือควรวางแผนการเงินอย่างไรให้รัดกุมขึ้น ลองให้เราช่วยดูดวงเจาะลึกเฉพาะตัว หรือเลือกหินมงคลที่สมพงศ์กับวันเกิดมาช่วยหนุนพลังการเงิน' },
+  work:{ title:'หมวดการงาน ธุรกิจ และการตัดสินใจ', theme:'work',
+    text:'เรื่องงานและการตัดสินใจครั้งสำคัญมักมีรายละเอียดเบื้องหลังที่มองเห็นได้ไม่ครบจากคำทำนายภาพรวม หากกำลังชั่งใจว่าจะเปลี่ยนงาน ขยับขยาย หรือรับมือกับสถานการณ์ตรงหน้าอย่างไร สามารถนัดดูดวงส่วนตัวเพื่ออ่านจังหวะชีวิตให้ชัดขึ้น หรือเลือกหินมงคลแท้ที่ช่วยเสริมความมั่นคงและสติปัญญาติดตัวไว้' },
+  love:{ title:'หมวดความรักและความสัมพันธ์', theme:'love',
+    text:'ความสัมพันธ์และอารมณ์ความรู้สึกเป็นเรื่องละเอียดอ่อนที่ขึ้นอยู่กับพลังใจและจังหวะของทั้งสองฝ่าย หากอ่านคำทำนายแล้วอยากรู้ให้ชัดว่าความสัมพันธ์ตอนนี้กำลังเดินไปทิศทางไหน หรืออยากเสริมพลังความเมตตา ความเข้าใจ และความสบายใจให้ตัวเอง สามารถดูดวงเจาะลึกหรือเลือกหินมงคลที่เข้ากับดวงชะตาได้เลย' },
+  energy:{ title:'หมวดสุขภาพ พลังงานชีวิต และการฝ่าฟันอุปสรรค', theme:'protect',
+    text:'เมื่อร่างกายหรือจิตใจเจอความตึงเครียดหรือพลังงานที่ค้างคา การรู้จังหวะพักและปรับสมดุลสำคัญไม่แพ้คำทำนาย หากอยากเช็กภาพรวมพลังงานชีวิตและจุดที่ควรระวังอย่างละเอียด หรืออยากได้หินมงคลที่ช่วยปรับสมดุลและเสริมสิริมงคลเฉพาะตัว' },
+  boost:{ title:'หมวดหนุนดวง ปัดเป่าสิ่งค้างคา และเปิดรับพลังบวก', theme:'allin',
+    text:'บางช่วงชีวิตอาจไม่ได้มีเรื่องใหญ่ให้กังวล แต่รู้สึกเหมือนพลังแผ่วๆ จังหวะยังไม่ค่อยเข้าที่ หรืออยากเสริมแต้มต่อให้ชีวิตเดินคล่องขึ้นอีกขั้น หากอยากเช็กให้ชัดว่าช่วงนี้ควรหนุนดวงด้านไหนเป็นพิเศษ หรืออยากได้หินมงคลธรรมชาติแท้ที่ออกแบบตามวัน เดือน ปีเกิด พร้อมผ่านการชำระล้างพลังงานลบก่อนจัดส่งทุกชิ้น' }
+};
+const CAT_ORDER = ['money','love','work','energy','boost'];   // ลำดับตัดสินเมื่อคะแนนเท่ากัน
+const ASPECT_CAT = { luck:'money', work:'work', love:'love', future:'boost', finance:'energy' };
+
+function scoreCategories(){
+  const s = { money:0, work:0, love:0, energy:0, boost:0 };
+  const stat = { good:0, mid:0, warn:0 };
+  const rows = [];
+  ASPECTS.forEach(a => {
+    const idx = readings[a.key];
+    if(idx === undefined) return;
+    const tone = toneOf(idx, a.key);
+    stat[tone]++;
+    rows.push({ aspect:a, card:DECK[idx], tone });
+    s[ASPECT_CAT[a.key]] += tone === 'warn' ? 3 : tone === 'mid' ? 1.5 : 1;   // ใบที่ต้องใส่ใจ น้ำหนักมากกว่า
+    if(tone === 'warn') s.energy += 1;                                          // ไพ่เตือนทุกใบดึงไปหมวดพลังงาน/อุปสรรค
+    if(tone === 'good') s.boost += 1;
+    if(tone === 'mid')  s.boost += 0.5;
+  });
+  const ranked = CAT_ORDER.slice().sort((x, y) => (s[y] - s[x]) || (CAT_ORDER.indexOf(x) - CAT_ORDER.indexOf(y)));
+  return { s, stat, rows, ranked };
+}
+
+function whyCat(cat, r){
+  const pick = k => r.rows.find(x => x.aspect.key === k);
+  const one = (k) => { const x = pick(k); return x ? `ด้าน${x.aspect.label}: ${x.card.name} (${TONE_LABEL[x.tone]})` : ''; };
+  if(cat === 'money') return one('luck');
+  if(cat === 'work')  return one('work');
+  if(cat === 'love')  return one('love');
+  if(cat === 'energy') return `ไพ่เตือน ${r.stat.warn} ใบ จากทั้งหมด 5 ใบ`;
+  return `ไพ่เปิดทาง ${r.stat.good} ใบ และไพ่ปรับจังหวะ ${r.stat.mid} ใบ`;
+}
+
+function renderFinalSummary(doScroll){
+  if(!allDone()){ finalSummaryEl.innerHTML = ''; return; }
+  const r = scoreCategories();
+  const top = r.ranked[0];
+  const cat = CATS[top];
+  const recap = r.rows.map(x => `
+    <div class="recap-row"><span><b>${x.aspect.label}</b> · ${x.card.name}</span><span class="tone-badge ${x.tone}">${TONE_LABEL[x.tone]}</span></div>`).join('');
+  // สินค้าที่แนะนำ "ชิ้นเดียว" ต่อหมวด (สร้อยข้อมือ หรือ ที่ห้อยโทรศัพท์) — แก้ชื่อ/ลิงก์ได้ที่นี่
+  const PICK = {
+    money:  { name:'สร้อยข้อมือหินมงคล รุ่นเจรจาพารวย (การเงิน โชคลาภ การค้าขาย)', kind:'สร้อยข้อมือ', u:L.braceMoney },
+    love:   { name:'สร้อยข้อมือหินมงคล รุ่นความรัก คู่ครอง เมตตามหานิยม', kind:'สร้อยข้อมือ', u:L.braceLove },
+    energy: { name:'สร้อยข้อมือหินมงคล รุ่นเกราะคุ้มครอง แคล้วคลาด เดินทางปลอดภัย', kind:'สร้อยข้อมือ', u:L.braceProtect },
+    work:   { name:'ที่ห้อยโทรศัพท์หินมงคล รุ่นฉลาดปราชญ์เปรื่อง', kind:'ที่ห้อยโทรศัพท์', u:L.phoneWork },
+    boost:  { name:'ที่ห้อยโทรศัพท์หินมงคล รุ่น All-in-One (รวมหินมงคลไว้ในเส้นเดียว)', kind:'ที่ห้อยโทรศัพท์', u:L.phoneAll }
+  };
+  const pick = PICK[top];
+  finalSummaryEl.innerHTML = `
+    <div class="final-card">
+      <div class="final-title"><i class="ti ti-sparkles" aria-hidden="true"></i>สรุปคำทำนายจากไพ่ทั้ง 5 ใบ</div>
+      <div class="recap">${recap}</div>
+      <div class="final-sub">ภาพรวมของไพ่ชุดนี้เน้นที่: ${cat.title}</div>
+      <p class="final-text">${cat.text}</p>
+      <div class="shop-links">
+        <a class="shop-link primary" href="${L.reading}" target="_blank" rel="noopener"><i class="ti ti-eye" aria-hidden="true"></i>ดูดวงพยากรณ์ส่วนตัว</a>
+        <a class="shop-link" href="#" data-action="line"><i class="ti ti-brand-line" aria-hidden="true"></i>ทัก LINE แหม่ม มูต้องมนต์</a>
+      </div>
+    </div>
+    <div class="final-card">
+      <div class="final-title"><i class="ti ti-diamond" aria-hidden="true"></i>แนะนำหินมงคล</div>
+      <div class="rank-item top">
+        <div class="rank-body">
+          <div class="rank-name">${pick.name}</div>
+          <div class="rank-why">${pick.kind} · ${whyCat(top, r)}</div>
+          <div class="shop-links"><a class="shop-link primary" href="${pick.u}" target="_blank" rel="noopener"><i class="ti ti-diamond" aria-hidden="true"></i>ดูสินค้านี้ที่ร้าน</a>
+            <a class="shop-link" href="${L.custom}" target="_blank" rel="noopener"><i class="ti ti-gift" aria-hidden="true"></i>สั่งทำพิเศษตามวันเกิด</a>
+            <a class="shop-link" href="https://www.moothongmon.com/" target="_blank" rel="noopener"><i class="ti ti-shopping-bag" aria-hidden="true"></i>เข้าร้าน moothongmon.com</a></div>
+        </div>
+      </div>
+    </div>`;
+  if(doScroll){
+    setTimeout(() => { try{ finalSummaryEl.scrollIntoView({ behavior:'smooth', block:'start' }); }catch(e){} }, 900);
+  }
+}
+finalSummaryEl.addEventListener('click', (e) => {
+  const a = e.target.closest('[data-action="line"]');
+  if(a){ e.preventDefault(); openLineModal(); }
+});
+
+/* ===== บันทึก/กู้คืนสถานะ (ย้อนกลับหรือรีเฟรชแล้วไพ่ที่เปิดแล้วยังอยู่) ===== */
+const STORAGE_KEY = 'tewarattikan_reading_v4';
+const OLD_STORAGE_KEY = 'tewarattikan_reading_v3';
 
 function encodeState(){
-  if(!currentAspect || !pendingDraw) return null;
+  if(!openedCount() && !pendingDraw) return null;
   return encodeURIComponent(JSON.stringify({
     a: currentAspect,
-    i: pendingDraw.indices,
-    r: [...pendingDraw.revealed]
+    r: readings,
+    p: (pendingDraw && !pendingDraw.revealed.size) ? pendingDraw.indices[0] : null
   }));
 }
 
@@ -894,8 +1164,10 @@ function saveState(){
 }
 
 function clearSavedState(){
-  try{ localStorage.removeItem(STORAGE_KEY); }catch(e){}
-  try{ sessionStorage.removeItem(STORAGE_KEY); }catch(e){}
+  [STORAGE_KEY, OLD_STORAGE_KEY].forEach(k => {
+    try{ localStorage.removeItem(k); }catch(e){}
+    try{ sessionStorage.removeItem(k); }catch(e){}
+  });
   try{ location.hash = ''; }catch(e){}
 }
 
@@ -914,18 +1186,40 @@ function loadState(){
 
   try{
     const data = JSON.parse(decodeURIComponent(raw));
-    if(!data || !data.a || !Array.isArray(data.i)) return false;
+    if(!data) return false;
+    const validAspect = k => ASPECTS.some(a => a.key === k);
+    const validIdx = i => Number.isInteger(i) && i >= 0 && i < DECK.length;
 
-    currentAspect = data.a;
-    pendingDraw = { indices: data.i, revealed: new Set(data.r || []) };
-    usedCardIndices = new Set(pendingDraw.revealed);
-    readingLocked = pendingDraw.revealed.size > 0;
-
-    renderSpread(false);
-    if(pendingDraw.revealed.size > 0){
-      renderDonateBanner();
-      setResetBtnsState(true);
+    const rd = {};
+    let pend = (data.p !== undefined) ? data.p : null;
+    if(Array.isArray(data.r)){                       // รูปแบบเก่า (ไพ่ 1 ใบ/1 ด้าน)
+      if(data.r.length && validAspect(data.a) && validIdx(data.r[0])) rd[data.a] = data.r[0];
+      if(!data.r.length && Array.isArray(data.i)) pend = data.i[0];
+    }else if(data.r && typeof data.r === 'object'){
+      Object.keys(data.r).forEach(k => { if(validAspect(k) && validIdx(data.r[k])) rd[k] = data.r[k]; });
     }
+    readings = rd;
+    currentAspect = validAspect(data.a) ? data.a : null;
+    pendingDraw = null;
+
+    if(currentAspect){
+      const idx = readings[currentAspect];
+      if(idx !== undefined){
+        pendingDraw = { indices:[idx], revealed:new Set([idx]) };
+      }else if(validIdx(pend) && !usedIndices().has(pend)){
+        pendingDraw = { indices:[pend], revealed:new Set() };
+      }
+      if(pendingDraw) renderSpread(false);
+      if(idx !== undefined){
+        renderDonateBanner();
+        renderShopRec(DECK[idx], currentAspect);
+      }
+    }
+    if(openedCount() > 0){
+      setResetBtnsState(true);
+      updateHint();
+    }
+    if(allDone()) renderFinalSummary(false);
     return true;
   }catch(e){
     return false;
