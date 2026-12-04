@@ -463,6 +463,7 @@
   .shop-link.primary{background:linear-gradient(180deg,var(--gold-soft),var(--gold));color:#2A1E08;border-color:transparent;font-weight:600;}
   .shop-link.primary:hover{color:#2A1E08;}
   .shop-note{font-size:11px;color:var(--text-muted);margin-top:12px;line-height:1.55;}
+  .share-preview img{width:100%;height:auto;display:block;margin-top:12px;border-radius:10px;border:1px solid rgba(201,162,75,.5);-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto;}
   .final-sub{font-size:12px;color:var(--text-muted);margin:12px 0 6px;font-weight:600;letter-spacing:.02em;}
   .recap{display:grid;gap:6px;margin:0 0 12px;}
   .recap-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;
@@ -1404,23 +1405,27 @@ function shCopy(text, btn){
   else fallback();
 }
 
-// ไม่แสดงรูปพรีวิวในหน้าเว็บ — ในแอป LINE (บันทึกไฟล์ไม่ได้) แสดงเฉพาะปุ่มช่วยเปิดในเบราว์เซอร์ปกติ
-function shShowHelp(){
+// ปกติไม่แสดงรูปพรีวิว — เฉพาะเปิดจากแอป LINE (บันทึกไฟล์ไม่ได้) จะแสดงรูปพรีวิวแทน พร้อมปุ่มเปิดในเบราว์เซอร์ปกติ
+function shShowHelp(blob){
   const box = document.getElementById('sharePreview');
   if(!box) return;
   if(!shIsLine()){ box.innerHTML = ''; return; }
-  box.innerHTML = '<div class="shop-links" style="margin-top:12px"><a class="shop-link primary" href="' + shExternalUrl() + '"><i class="ti ti-browser" aria-hidden="true"></i>เปิดในเบราว์เซอร์เพื่อบันทึกรูป</a>' +
-    '<a class="shop-link" href="#" data-copy-link><i class="ti ti-copy" aria-hidden="true"></i>คัดลอกลิงก์</a></div>';
-  const c = box.querySelector('[data-copy-link]');
-  if(c) c.addEventListener('click', (ev) => { ev.preventDefault(); shCopy(shExternalUrl(), c); });
+  const fr = new FileReader();   // ใช้ data URL เพราะกดค้างบันทึกในเบราว์เซอร์ของแอปได้เสถียรกว่า blob
+  fr.onload = () => {
+    box.innerHTML = '<div class="shop-links" style="margin-top:12px"><a class="shop-link primary" href="' + shExternalUrl() + '"><i class="ti ti-browser" aria-hidden="true"></i>เปิดในเบราว์เซอร์เพื่อบันทึกรูป</a>' +
+      '<a class="shop-link" href="#" data-copy-link><i class="ti ti-copy" aria-hidden="true"></i>คัดลอกลิงก์</a></div>' +
+      '<img src="' + fr.result + '" alt="คำทำนายจากไพ่เทวะ รัตติกาล">';
+    const c = box.querySelector('[data-copy-link]');
+    if(c) c.addEventListener('click', (ev) => { ev.preventDefault(); shCopy(shExternalUrl(), c); });
+  };
+  fr.readAsDataURL(blob);
 }
 
 function shDeliver(blob, say){
   const name = 'tewarattikan-prediction.png';
-  shShowHelp();
+  shShowHelp(blob);
   if(shIsLine()){
-    // LINE บนมือถือสั่งดาวน์โหลดไฟล์ไม่ได้ (บางเครื่องจะพาออกจากหน้าเว็บ) จึงไม่ลองดาวน์โหลด
-    say('เปิดจากแอป LINE บันทึกไฟล์ไม่ได้ — กด "เปิดในเบราว์เซอร์เพื่อบันทึกรูป" หรือ "คัดลอกลิงก์" ไปวางใน Safari/Chrome (หรือกดเมนู ⋮ มุมขวาบน แล้วเลือกเปิดในเบราว์เซอร์) แล้วกด "บันทึกคำทำนาย" อีกครั้ง');
+    say('');   // LINE บันทึกไฟล์ตรงๆ ไม่ได้ → แสดงเป็นรูปพรีวิวแทน (ไม่ลองดาวน์โหลด เพราะบางเครื่องจะพาออกจากหน้าเว็บ)
     return;
   }
   shDownload(blob, name);
