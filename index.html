@@ -464,15 +464,9 @@
   .shop-link.primary:hover{color:#2A1E08;}
   .shop-note{font-size:11px;color:var(--text-muted);margin-top:12px;line-height:1.55;}
   .share-preview img{width:100%;height:auto;display:block;margin-top:12px;border-radius:10px;border:1px solid rgba(201,162,75,.5);-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto;}
+  .gauge-wrap{max-width:420px;margin:4px auto 14px;}
+  .gauge-wrap svg{width:100%;height:auto;display:block;}
   .final-sub{font-size:12px;color:var(--text-muted);margin:12px 0 6px;font-weight:600;letter-spacing:.02em;}
-  .recap{display:grid;gap:6px;margin:0 0 12px;}
-  .recap-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;
-    padding:6px 10px;border:1px solid rgba(201,162,75,.18);border-radius:8px;background:rgba(255,255,255,.03);}
-  .recap-row b{color:var(--gold-soft);font-weight:600;}
-  .tone-badge{font-size:10.5px;padding:1px 8px;border-radius:999px;border:1px solid;white-space:nowrap;}
-  .tone-badge.good{color:#E4C877;border-color:rgba(228,200,119,.6);}
-  .tone-badge.warn{color:#E3A3C0;border-color:rgba(176,112,143,.8);}
-  .tone-badge.mid{color:var(--text-muted);border-color:rgba(183,154,124,.5);}
   .rank-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px;}
   .rank-item{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid rgba(201,162,75,.25);
     border-radius:10px;background:rgba(255,255,255,.03);}
@@ -1086,6 +1080,31 @@ function scoreCategories(){
   return { s, stat, rows, ranked };
 }
 
+/* ===== มาตรวัดครึ่งวงกลม: สรุปพลังรวมจากไพ่ทั้ง 5 ใบ (ซ้าย = ต้องระวัง, ขวา = มีโชค ราบรื่น) ===== */
+const TONE_SCORE = { good:5, mid:3, warn:1 };
+function gaugeData(rows){
+  const avg = rows.reduce((a, x) => a + TONE_SCORE[x.tone], 0) / rows.length;
+  const frac = (avg - 1) / 4;   // 0 = ต้องระวังสุด, 1 = มีโชค ราบรื่นสุด
+  const level = frac < 0.2 ? 'ต้องระวังเป็นพิเศษ' : frac < 0.4 ? 'ควรระวัง' : frac < 0.6 ? 'กลางๆ ปรับจังหวะ' : frac < 0.8 ? 'ค่อนข้างราบรื่น' : 'มีโชค ราบรื่น';
+  return { avg, frac, level };
+}
+function gaugeSvg(g){
+  const gx = 220, gy = 150, gr = 120;
+  const pt = (f, r) => { const a = Math.PI * (1 - f); return [gx + r * Math.cos(a), gy - r * Math.sin(a)]; };
+  const [x0, y0] = pt(0, gr), [x1, y1] = pt(1, gr), [nx, ny] = pt(g.frac, gr - 22);
+  const arc = 'M' + x0.toFixed(1) + ',' + y0.toFixed(1) + ' A' + gr + ',' + gr + ' 0 0 1 ' + x1.toFixed(1) + ',' + y1.toFixed(1);
+  return '<svg viewBox="0 0 440 250" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="มาตรวัดพลังรวม ' + g.avg.toFixed(1) + ' จาก 5: ' + g.level + '" font-family="\'Noto Sans Thai\', sans-serif">' +
+    '<defs><linearGradient id="shGaugeGrad" x1="0" x2="1"><stop offset="0" stop-color="#E3A3C0"/><stop offset=".5" stop-color="#B79A7C"/><stop offset="1" stop-color="#E4C877"/></linearGradient></defs>' +
+    '<path d="' + arc + '" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="26" stroke-linecap="round"/>' +
+    '<path d="' + arc + '" fill="none" stroke="url(#shGaugeGrad)" stroke-width="26" stroke-linecap="round" opacity=".92"/>' +
+    '<line x1="' + gx + '" y1="' + gy + '" x2="' + nx.toFixed(1) + '" y2="' + ny.toFixed(1) + '" stroke="#F2E7D8" stroke-width="4" stroke-linecap="round"/>' +
+    '<circle cx="' + gx + '" cy="' + gy + '" r="9" fill="#F2E7D8"/>' +
+    '<text x="' + x0.toFixed(0) + '" y="' + (gy + 30) + '" fill="#E3A3C0" font-size="14" font-weight="600" text-anchor="middle">ต้องระวัง</text>' +
+    '<text x="' + x1.toFixed(0) + '" y="' + (gy + 30) + '" fill="#E4C877" font-size="14" font-weight="600" text-anchor="middle">มีโชค ราบรื่น</text>' +
+    '<text x="' + gx + '" y="' + (gy + 62) + '" fill="#F2E7D8" font-size="22" font-weight="700" text-anchor="middle">พลังรวม ' + g.avg.toFixed(1) + ' / 5</text>' +
+    '<text x="' + gx + '" y="' + (gy + 88) + '" fill="#B79A7C" font-size="14" text-anchor="middle">' + g.level + '</text></svg>';
+}
+
 function whyCat(cat, r){
   const pick = k => r.rows.find(x => x.aspect.key === k);
   const one = (k) => { const x = pick(k); return x ? `ด้าน${x.aspect.label}: ${x.card.name} (${TONE_LABEL[x.tone]})` : ''; };
@@ -1103,8 +1122,6 @@ function renderFinalSummary(doScroll){
   const r = scoreCategories();
   const top = r.ranked[0];
   const cat = CATS[top];
-  const recap = r.rows.map(x => `
-    <div class="recap-row"><span><b>${x.aspect.label}</b> · ${x.card.name}</span><span class="tone-badge ${x.tone}">${TONE_LABEL[x.tone]}</span></div>`).join('');
   // สินค้าที่แนะนำ "ชิ้นเดียว" ต่อหมวด (สร้อยข้อมือ หรือ ที่ห้อยโทรศัพท์) — แก้ชื่อ/ลิงก์ได้ที่นี่
   const PICK = {
     money:  { name:'สร้อยข้อมือหินมงคล รุ่นเจรจาพารวย (การเงิน โชคลาภ การค้าขาย)', kind:'สร้อยข้อมือ', u:L.braceMoney },
@@ -1118,7 +1135,7 @@ function renderFinalSummary(doScroll){
   finalSummaryEl.innerHTML = `
     <div class="final-card">
       <div class="final-title"><i class="ti ti-sparkles" aria-hidden="true"></i>สรุปคำทำนายจากไพ่ทั้ง 5 ใบ</div>
-      <div class="recap">${recap}</div>
+      <div class="gauge-wrap">${gaugeSvg(gaugeData(r.rows))}</div>
       <div class="final-sub">ภาพรวมของไพ่ชุดนี้เน้นที่: ${cat.title}</div>
       <p class="final-text">${cat.text}</p>
       <div class="shop-links">
@@ -1134,9 +1151,8 @@ function renderFinalSummary(doScroll){
         <div class="rank-body">
           <div class="rank-name">${pick.name}</div>
           <div class="rank-why">${pick.kind} · ${whyCat(top, r)}</div>
-          <div class="shop-links"><a class="shop-link primary" href="${pick.u}" target="_blank" rel="noopener"><i class="ti ti-diamond" aria-hidden="true"></i>ดูสินค้านี้ที่ร้าน</a>
-            <a class="shop-link" href="${L.custom}" target="_blank" rel="noopener"><i class="ti ti-gift" aria-hidden="true"></i>สั่งทำพิเศษตามวันเกิด</a>
-            <a class="shop-link" href="https://www.moothongmon.com/" target="_blank" rel="noopener"><i class="ti ti-shopping-bag" aria-hidden="true"></i>เข้าร้าน moothongmon.com</a></div>
+          <div class="shop-links"><a class="shop-link primary" href="${pick.u}" target="_blank" rel="noopener"><i class="ti ti-diamond" aria-hidden="true"></i>รายละเอียดหินมงคล</a>
+            <a class="shop-link" href="${L.custom}" target="_blank" rel="noopener"><i class="ti ti-gift" aria-hidden="true"></i>สั่งทำพิเศษตามวันเกิด</a></div>
         </div>
       </div>
     </div>`;
@@ -1155,7 +1171,6 @@ finalSummaryEl.addEventListener('click', (e) => {
 /* ===== แชร์ / ดาวน์โหลดคำทำนายเป็นรูป PNG (วาดด้วย canvas ไม่ต้องใช้ไลบรารี) ===== */
 const SH_SERIF = '"Noto Serif Thai", "Noto Sans Thai", serif';
 const SH_SANS  = '"Noto Sans Thai", sans-serif';
-const SH_TONE_COLOR = { good:'#E4C877', warn:'#E3A3C0', mid:'#B79A7C' };
 let shBusy = false;
 
 function shLoadImg(src){
@@ -1281,19 +1296,30 @@ function shDraw(ctx, W, H, d, imgs, qr){
 
   // สรุปคำทำนายจากไพ่ทั้ง 5 ใบ
   sectionTitle('สรุปคำทำนายจากไพ่ทั้ง 5 ใบ');
-  d.r.rows.forEach(row => {
-    ctx.fillStyle = 'rgba(0,0,0,.28)'; shRound(ctx, PAD, y, CW, 52, 10); ctx.fill();
-    ctx.strokeStyle = 'rgba(201,162,75,.22)'; ctx.lineWidth = 1; ctx.stroke();
-    ctx.textAlign = 'left'; ctx.font = `600 24px ${SH_SANS}`; ctx.fillStyle = SOFT;
-    ctx.fillText(row.aspect.label, PAD + 18, y + 34);
-    const lw = ctx.measureText(row.aspect.label).width;
-    ctx.font = `400 24px ${SH_SANS}`; ctx.fillStyle = TXT;
-    ctx.fillText(' · ' + row.card.name, PAD + 18 + lw, y + 34);
-    ctx.textAlign = 'right'; ctx.font = `500 22px ${SH_SANS}`; ctx.fillStyle = SH_TONE_COLOR[row.tone];
-    ctx.fillText(TONE_LABEL[row.tone], PAD + CW - 18, y + 34);
-    y += 60;
-  });
-  y += 46;
+  {
+    const gd = gaugeData(d.r.rows), gr = 190, lw = 36, gcx = W / 2, gcy = y + gr + lw / 2 + 6;
+    ctx.lineCap = 'round'; ctx.lineWidth = lw;
+    ctx.strokeStyle = 'rgba(255,255,255,.08)';
+    ctx.beginPath(); ctx.arc(gcx, gcy, gr, Math.PI, 2 * Math.PI); ctx.stroke();
+    const gg = ctx.createLinearGradient(gcx - gr, 0, gcx + gr, 0);
+    gg.addColorStop(0, '#E3A3C0'); gg.addColorStop(0.5, '#B79A7C'); gg.addColorStop(1, '#E4C877');
+    ctx.strokeStyle = gg; ctx.globalAlpha = 0.92;
+    ctx.beginPath(); ctx.arc(gcx, gcy, gr, Math.PI, 2 * Math.PI); ctx.stroke();
+    ctx.globalAlpha = 1;
+    const ang = Math.PI * (1 - gd.frac), nr = gr - 34;
+    ctx.strokeStyle = TXT; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.moveTo(gcx, gcy); ctx.lineTo(gcx + nr * Math.cos(ang), gcy - nr * Math.sin(ang)); ctx.stroke();
+    ctx.fillStyle = TXT; ctx.beginPath(); ctx.arc(gcx, gcy, 13, 0, 2 * Math.PI); ctx.fill();
+    ctx.textAlign = 'center';
+    ctx.font = `600 26px ${SH_SANS}`;
+    ctx.fillStyle = '#E3A3C0'; ctx.fillText('ต้องระวัง', gcx - gr, gcy + 52);
+    ctx.fillStyle = SOFT;     ctx.fillText('มีโชค ราบรื่น', gcx + gr, gcy + 52);
+    ctx.font = `600 36px ${SH_SANS}`; ctx.fillStyle = TXT;
+    ctx.fillText('พลังรวม ' + gd.avg.toFixed(1) + ' / 5', gcx, gcy + 112);
+    ctx.font = `400 25px ${SH_SANS}`; ctx.fillStyle = MUTED;
+    ctx.fillText(gd.level, gcx, gcy + 152);
+    y = gcy + 152 + 84;
+  }
   y = shPara(ctx, 'ภาพรวมของไพ่ชุดนี้เน้นที่: ' + d.cat.title, PAD, y, CW, `600 28px ${SH_SANS}`, SOFT, 42);
   y = shPara(ctx, d.cat.text, PAD, y + 6, CW, `400 25px ${SH_SANS}`, TXT, 42);
   y += 36;
