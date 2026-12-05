@@ -780,7 +780,6 @@ function selectAspect(key){
   }
   renderAspectPicker();
   updateHint();
-  saveState();
 }
 
 function pickOneUnused(){
@@ -819,7 +818,6 @@ function drawOptions(){
   }
   pendingDraw = { indices: pickOneUnused(), revealed: new Set() };
   renderSpread(true);
-  saveState();
   triggerLightningFlash(); // กด PICK A CARD สำเร็จ → ฟ้าแลบทันที
 }
 
@@ -917,7 +915,6 @@ function openCard(card, deckIndex){
   setResetBtnsState(true);
   updateHint();
   if(allDone()) renderFinalSummary(true);
-  saveState();
 }
 
 function resetAll(){
@@ -1433,8 +1430,12 @@ function shIsMobile(){
 // เบราว์เซอร์ในแอป LINE: ปล่อยให้ LINE เปิดลิงก์เดิมในเบราว์เซอร์ของเครื่อง (Safari/Chrome) ด้วยพารามิเตอร์ openExternalBrowser — ผลไพ่ที่เปิดแล้วอยู่ใน #s= จึงติดไปด้วย
 function shIsLine(){ return /Line\//i.test(navigator.userAgent || ''); }
 function shExternalUrl(){
-  try{ const u = new URL(location.href); u.searchParams.set('openExternalBrowser', '1'); return u.toString(); }
-  catch(e){ return location.href; }
+  try{
+    const u = new URL(location.href);
+    u.hash = ''; u.searchParams.set('openExternalBrowser', '1');
+    const st = encodeState();
+    return u.toString() + (st ? '#s=' + st : '');
+  }catch(e){ return location.href; }
 }
 
 // คัดลอกลิงก์ (ไปวางใน Safari/Chrome เมื่อเปิดในเบราว์เซอร์ภายนอกอัตโนมัติไม่ได้)
@@ -1500,8 +1501,19 @@ function downloadReading(){
 }
 
 /* ===== บันทึก/กู้คืนสถานะ (ย้อนกลับหรือรีเฟรชแล้วไพ่ที่เปิดแล้วยังอยู่) ===== */
-const STORAGE_KEY = 'tewarattikan_reading_v4';
-const OLD_STORAGE_KEY = 'tewarattikan_reading_v3';
+// ไม่เก็บคำทำนายไว้ข้ามการเข้าเว็บ — ปิดหน้า/ออกไปแล้วกลับมาใหม่ จะเริ่มจากค่าเริ่มต้นเสมอ
+// (ผลไพ่ส่งต่อผ่านลิงก์ #s= เฉพาะตอนกด "เปิดในเบราว์เซอร์เพื่อบันทึกรูป" ในแอป LINE เท่านั้น และจะถูกลบออกจาก URL ทันทีที่โหลด)
+const LEGACY_STORAGE_KEYS = ['tewarattikan_reading_v4', 'tewarattikan_reading_v3'];
+
+function purgeLegacyState(){   // ล้างข้อมูลที่เวอร์ชันก่อนเคยบันทึกไว้ในเครื่อง
+  LEGACY_STORAGE_KEYS.forEach(k => {
+    try{ localStorage.removeItem(k); }catch(e){}
+    try{ sessionStorage.removeItem(k); }catch(e){}
+  });
+}
+function clearUrlState(){
+  try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){}
+}
 
 function encodeState(){
   if(!openedCount() && !pendingDraw) return null;
@@ -1512,32 +1524,16 @@ function encodeState(){
   }));
 }
 
-function saveState(){
-  const encoded = encodeState();
-  if(!encoded) return;
-  try{ localStorage.setItem(STORAGE_KEY, encoded); }catch(e){}
-  try{ sessionStorage.setItem(STORAGE_KEY, encoded); }catch(e){}
-  try{ location.hash = 's=' + encoded; }catch(e){}
-}
-
 function clearSavedState(){
-  [STORAGE_KEY, OLD_STORAGE_KEY].forEach(k => {
-    try{ localStorage.removeItem(k); }catch(e){}
-    try{ sessionStorage.removeItem(k); }catch(e){}
-  });
-  try{ location.hash = ''; }catch(e){}
+  purgeLegacyState();
+  clearUrlState();
 }
 
 function loadState(){
   let raw = null;
   if(location.hash && location.hash.indexOf('#s=') === 0){
     raw = location.hash.slice(3);
-  }
-  if(!raw){
-    try{ raw = sessionStorage.getItem(STORAGE_KEY); }catch(e){}
-  }
-  if(!raw){
-    try{ raw = localStorage.getItem(STORAGE_KEY); }catch(e){}
+    clearUrlState();   // ไม่ให้ผลไพ่ค้างอยู่ใน URL/ประวัติเบราว์เซอร์
   }
   if(!raw) return false;
 
@@ -1583,8 +1579,11 @@ function loadState(){
   }
 }
 
+purgeLegacyState();
 loadState();
 renderAspectPicker();
+// กลับมาด้วยปุ่มย้อนกลับ (เบราว์เซอร์เก็บหน้าเดิมไว้ในหน่วยความจำ) → รีเซ็ตเป็นค่าเริ่มต้นเช่นกัน
+window.addEventListener('pageshow', (e) => { if(e.persisted) resetAll(); });
 // hint stays blank until the user picks a topic / draws / opens cards
 
 /* ===== เสียงประกอบ: ลมพัดเบา-ดังสลับกัน + แสงฟ้าแลบสุ่มทิศ + เสียงคนเดินบนพื้นไม้จากไกลๆ ใกล้เข้ามา ===== */
