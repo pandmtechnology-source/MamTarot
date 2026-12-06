@@ -1118,7 +1118,7 @@ function scoreCategories(){
 
 /* ===== มาตรวัดครึ่งวงกลม: สรุปพลังรวมจากไพ่ทั้ง 5 ใบ (ซ้าย = ต้องระวัง, ขวา = มีโชค ราบรื่น) ===== */
 const TONE_SCORE = { good:5, mid:3, warn:1 };
-const GAUGE_BOOST = 1.2;   // ปรับคะแนนพลังรวมให้สูงขึ้น 20% (ไม่เกิน 5.0) — แก้ตัวเลขนี้เพื่อเพิ่ม/ลดได้
+const GAUGE_BOOST = 1.44;   // ปรับคะแนนพลังรวมให้สูงขึ้น 20% สองครั้ง (1.2 × 1.2) ไม่เกิน 5.0 — แก้ตัวเลขนี้เพื่อเพิ่ม/ลดได้
 function gaugeData(rows){
   const raw = rows.reduce((a, x) => a + TONE_SCORE[x.tone], 0) / rows.length;
   const avg = Math.min(5, raw * GAUGE_BOOST);
