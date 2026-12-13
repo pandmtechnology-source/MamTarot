@@ -951,7 +951,7 @@ function openCard(card, deckIndex){
   renderAspectPicker();
 
   if(audioCtx && ambientRunning){
-    playFootstepSequence(audioCtx, audioCtx.destination); // เปิดไพ่ → เสียงคนเดินเริ่มทำงาน
+    playFootstepSequence(audioCtx, masterGain || audioCtx.destination); // เปิดไพ่ → เสียงคนเดินเริ่มทำงาน
   }
 
   renderMeaningPanel(card);
@@ -1635,6 +1635,21 @@ window.addEventListener('pageshow', (e) => { if(e.persisted) resetAll(); });
 
 /* ===== เสียงประกอบ: ลมพัดเบา-ดังสลับกัน + แสงฟ้าแลบสุ่มทิศ + เสียงคนเดินบนพื้นไม้จากไกลๆ ใกล้เข้ามา ===== */
 let audioCtx = null;
+let masterGain = null; // ปุ่มควบคุมความดังรวมของเสียงประกอบทั้งหมด (ลม + เสียงเดิน)
+
+/* ปรับความดังรวมแยกตามอุปกรณ์ (1 = เท่าเดิม, 0.5 = เบาลงครึ่งหนึ่ง)
+   มือถือ/แท็บเล็ตดังกว่าคอมพิวเตอร์ที่ค่าเดียวกัน (ลำโพง/หูฟังตอบสนองต่างกัน) จึงลดฝั่งมือถือลง
+   ถ้ายังดังไม่เท่ากัน ให้แก้เฉพาะ 2 ค่านี้ */
+const DESKTOP_VOLUME = 1.0;
+const MOBILE_VOLUME  = 0.5;
+
+function isMobileDevice(){
+  const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+  const mobileUA = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+  const ipadOS = /Mac/i.test(navigator.platform || '') && navigator.maxTouchPoints > 1; // iPad ที่ขอเว็บแบบเดสก์ท็อป
+  return !!(coarse || mobileUA || ipadOS);
+}
+
 let ambientRunning = false;
 let flickerTimer = null;
 let footstepTimer = null;
@@ -1880,8 +1895,13 @@ function startAmbientSound(){
   if(!audioCtx){
     audioCtx = new (window.AudioContext || window.webkitAudioContext)();
   }
+  if(!masterGain){
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = isMobileDevice() ? MOBILE_VOLUME : DESKTOP_VOLUME;
+    masterGain.connect(audioCtx.destination);
+  }
   if(!soundInitialized){
-    startWind(audioCtx, audioCtx.destination);
+    startWind(audioCtx, masterGain);
     soundInitialized = true;
   }
   if(audioCtx.state === 'suspended'){
@@ -1889,7 +1909,7 @@ function startAmbientSound(){
   }
   if(!ambientRunning){
     ambientRunning = true;
-    scheduleFootsteps(audioCtx, audioCtx.destination);
+    scheduleFootsteps(audioCtx, masterGain);
   }
 
   soundToggleBtn.innerHTML = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h3l5 -5v16l-5 -5h-3a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M18.5 6.5a9 9 0 0 1 0 11"/></svg>';
